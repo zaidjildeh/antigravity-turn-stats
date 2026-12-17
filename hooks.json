@@ -1,0 +1,11 @@
+{
+  "turn-stats": {
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"./scripts/turn_stats.ps1\" || python3 ./scripts/turn_stats.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

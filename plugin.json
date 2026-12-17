@@ -1,0 +1,15 @@
+{
+  "name": "turn-stats",
+  "displayName": "Turn Stats",
+  "description": "Displays per-step △ deltas and cumulative Σ turn summaries inline with zero token overhead, plus an on-demand 2-month weekly token usage graph.",
+  "version": "2.0.0",
+  "author": "Zaid Jildeh",
+  "homepage": "https://github.com/zaidjildeh/antigravity-turn-stats",
+  "repository": "https://github.com/zaidjildeh/antigravity-turn-stats",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Show my weekly token usage graph for the last 2 months",
+    "Set my weekly quota reset to Monday 00:00 and show usage",
+    "Explain how Turn Stats calculates △ step and Σ cumulative values"
+  ]
+}
