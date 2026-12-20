@@ -1,4 +1,4 @@
-# Turn Stats (v2.0.0)
+# Turn Stats (v2.1.0)
 
 Zero-token-overhead turn metrics and an on-demand weekly token usage graph for Google Antigravity.
 
@@ -6,14 +6,15 @@ Zero-token-overhead turn metrics and an on-demand weekly token usage graph for G
 
 Automatically renders a compact, right-aligned, blue italic summary after every model call with **zero extra model calls and zero token cost**:
 
-- **Intermediate (tool-calling) steps** — shows that single step's duration and token delta prefixed with `△`:
+- **Intermediate (tool-calling) steps** — shows that single step's model/thinking shorthand, duration, and token delta prefixed with `△`:
   ```text
-  △ (⏱ 4 s, 📖 65.2 k t, ✍️ 310 t)
+  △ (🤖 Neon XH, ⏱ 4 s, 📖 65.2 k t, ✍️ 310 t)
   ```
-- **Final answer** — shows the full turn duration and cumulative turn tokens prefixed with `Σ`:
+- **Final answer** — shows the model (or ordered distinct `→` handoff chain in Orchestrator mode), full turn duration, and cumulative turn tokens prefixed with `Σ`:
   ```text
-  Σ (⏱ 1 min, 📖 267.7 k t, ✍️ 6.7 k t)
+  Σ (🤖 Neon XH → Helium H, ⏱ 1 min, 📖 267.7 k t, ✍️ 6.7 k t)
   ```
+  Thinking-level shorthand: `L` (Low), `M` (Medium), `H` (High), `XH` (Extra / xhigh), `Min` (Minimal).
 
 Clicking the summary opens the **Turn Stats** plugin page so you can toggle the entire plugin on or off anytime.
 

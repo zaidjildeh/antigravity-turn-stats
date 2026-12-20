@@ -2,7 +2,7 @@
   "name": "turn-stats",
   "displayName": "Turn Stats",
   "description": "Displays per-step △ deltas and cumulative Σ turn summaries inline with zero token overhead, plus an on-demand 2-month weekly token usage graph.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "Zaid Jildeh",
   "homepage": "https://github.com/zaidjildeh/antigravity-turn-stats",
   "repository": "https://github.com/zaidjildeh/antigravity-turn-stats",

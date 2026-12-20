@@ -33,6 +33,97 @@ function Format-Tokens {
     }
 }
 
+function Escape-JsonString {
+    param([string]$Text)
+    if ($null -eq $Text) { return '' }
+    return $Text.Replace('\', '\\').Replace('"', '\"')
+}
+
+function ConvertTo-TitleToken {
+    param([string]$Token)
+    if ([string]::IsNullOrEmpty($Token)) { return '' }
+    if ($Token -eq 'gpt') { return 'GPT' }
+    if ($Token.Length -eq 1) { return $Token.ToUpperInvariant() }
+    return $Token.Substring(0, 1).ToUpperInvariant() + $Token.Substring(1)
+}
+
+function Format-ModelTokens {
+    param([string]$Raw)
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return '' }
+    $tmp = [regex]::Replace($Raw, '(?<=\d)-(?=\d)', '.')
+    $parts = $tmp.Split('-') | Where-Object { -not [string]::IsNullOrEmpty($_) } | ForEach-Object { ConvertTo-TitleToken $_ }
+    return ($parts -join ' ')
+}
+
+function Format-ModelShort {
+    param([string]$Model)
+    if ([string]::IsNullOrWhiteSpace($Model)) { return '' }
+    $s = $Model.Trim().ToLowerInvariant()
+
+    # 1. Extract trailing thinking level
+    $think = ''
+    if ($s -match '-(xhigh|extra|max)$') {
+        $think = 'XH'
+        $s = $s.Substring(0, $s.Length - $Matches[0].Length)
+    }
+    elseif ($s -match '-high$') {
+        $think = 'H'
+        $s = $s.Substring(0, $s.Length - $Matches[0].Length)
+    }
+    elseif ($s -match '-(medium|med)$') {
+        $think = 'M'
+        $s = $s.Substring(0, $s.Length - $Matches[0].Length)
+    }
+    elseif ($s -match '-low$') {
+        $think = 'L'
+        $s = $s.Substring(0, $s.Length - $Matches[0].Length)
+    }
+    elseif ($s -match '-(minimal|min)$') {
+        $think = 'Min'
+        $s = $s.Substring(0, $s.Length - $Matches[0].Length)
+    }
+    elseif ($s -match '-(none|off)$') {
+        $think = ''
+        $s = $s.Substring(0, $s.Length - $Matches[0].Length)
+    }
+
+    # 2. Strip non-essential modifier segments
+    $s = [regex]::Replace($s, '-(?:tiered|preview|latest|exp)(?=-|$)', '')
+
+    # 3. Normalize base model name
+    $base = ''
+    if ($s -match '^gemini-(?:pro-)?orchestrator-(.+)$') {
+        $base = 'Orch ' + (Format-ModelTokens $Matches[1])
+    }
+    elseif ($s -match '^gemini-(?:\d+(?:[.-]\d+)?-)?(neon|carbon|hydrogen|helium|argon|pro|flash|flash-lite)$') {
+        $fam = $Matches[1]
+        if ($fam -eq 'flash-lite') {
+            $base = 'Flash Lite'
+        }
+        else {
+            $base = ConvertTo-TitleToken $fam
+        }
+    }
+    elseif ($s -match '^claude-(opus|sonnet|haiku)(?:-(.+))?$') {
+        $fam = ConvertTo-TitleToken $Matches[1]
+        $ver = $Matches[2]
+        if (-not [string]::IsNullOrWhiteSpace($ver)) {
+            $base = "$fam $(Format-ModelTokens $ver)"
+        }
+        else {
+            $base = $fam
+        }
+    }
+    else {
+        $stripped = [regex]::Replace($s, '^(?:gemini-\d+(?:[.-]\d+)?-|gemini-|claude-)', '')
+        $base = Format-ModelTokens $stripped
+    }
+
+    if ([string]::IsNullOrWhiteSpace($base)) { return '' }
+    if ($think) { return "$base $think" }
+    return $base
+}
+
 function Get-DataDir {
     if (-not [string]::IsNullOrWhiteSpace($env:PLUGIN_DATA)) {
         return $env:PLUGIN_DATA
@@ -112,6 +203,7 @@ try {
     [int64]$cumRead = 0
     [int64]$cumWrite = 0
     $latestPlanner = $null
+    $turnModels = New-Object System.Collections.Generic.List[string]
 
     for ($i = $lastUserIdx + 1; $i -lt $entries.Count; $i++) {
         $entry = $entries[$i]
@@ -120,6 +212,10 @@ try {
             if ($null -ne $entry.input_tokens) { $cumRead += [int64]$entry.input_tokens }
             if ($null -ne $entry.cache_read_tokens) { $cumRead += [int64]$entry.cache_read_tokens }
             if ($null -ne $entry.output_tokens) { $cumWrite += [int64]$entry.output_tokens }
+            $mShort = Format-ModelShort -Model ([string]$entry.model)
+            if ($mShort -and -not $turnModels.Contains($mShort)) {
+                $turnModels.Add($mShort)
+            }
         }
     }
 
@@ -164,7 +260,9 @@ try {
         $timeStr = Format-Duration -Seconds $elapsedSeconds
         $readStr = Format-Tokens -Count $stepRead
         $writeStr = Format-Tokens -Count $stepWrite
-        $body = "\u25b3 (\u23f1 $timeStr, \ud83d\udcd6 $readStr, \u270d\ufe0f $writeStr)"
+        $stepModel = Format-ModelShort -Model ([string]$latestPlanner.model)
+        $modelPart = if ($stepModel) { "\ud83e\udd16 $(Escape-JsonString $stepModel), " } else { '' }
+        $body = "\u25b3 (${modelPart}\u23f1 $timeStr, \ud83d\udcd6 $readStr, \u270d\ufe0f $writeStr)"
     }
     else {
         $userStart = [DateTimeOffset]::Parse($entries[$lastUserIdx].created_at, $inv)
@@ -172,7 +270,9 @@ try {
         $timeStr = Format-Duration -Seconds $elapsedSeconds
         $readStr = Format-Tokens -Count $cumRead
         $writeStr = Format-Tokens -Count $cumWrite
-        $body = "\u03a3 (\u23f1 $timeStr, \ud83d\udcd6 $readStr, \u270d\ufe0f $writeStr)"
+        $turnModelStr = ($turnModels | ForEach-Object { Escape-JsonString $_ }) -join ' \u2192 '
+        $modelPart = if ($turnModelStr) { "\ud83e\udd16 $turnModelStr, " } else { '' }
+        $body = "\u03a3 (${modelPart}\u23f1 $timeStr, \ud83d\udcd6 $readStr, \u270d\ufe0f $writeStr)"
     }
 
     # Pure ASCII JSON output with unicode escapes (immune to Windows codepage issues)

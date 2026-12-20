@@ -4,6 +4,7 @@
 from datetime import datetime, timezone
 import json
 import os
+import re
 import sys
 
 
@@ -26,6 +27,73 @@ def format_tokens(count: int) -> str:
         return f"{val} k t"
     val = f"{count / 1_000_000.0:.1f}".rstrip("0").rstrip(".")
     return f"{val} M t"
+
+
+def _title_token(token: str) -> str:
+    if not token:
+        return ""
+    if token == "gpt":
+        return "GPT"
+    if len(token) == 1:
+        return token.upper()
+    return token[0].upper() + token[1:]
+
+
+def _format_model_tokens(raw: str) -> str:
+    if not raw or not raw.strip():
+        return ""
+    tmp = re.sub(r"(?<=\d)-(?=\d)", ".", raw)
+    return " ".join(_title_token(tok) for tok in tmp.split("-") if tok)
+
+
+def format_model_short(model: str) -> str:
+    if not model or not model.strip():
+        return ""
+    s = model.strip().lower()
+
+    # 1. Extract trailing thinking level
+    think = ""
+    for pattern, abbr in (
+        (r"-(xhigh|extra|max)$", "XH"),
+        (r"-high$", "H"),
+        (r"-(medium|med)$", "M"),
+        (r"-low$", "L"),
+        (r"-(minimal|min)$", "Min"),
+        (r"-(none|off)$", ""),
+    ):
+        m = re.search(pattern, s)
+        if m:
+            think = abbr
+            s = s[: m.start()]
+            break
+
+    # 2. Strip non-essential modifier segments
+    s = re.sub(r"-(?:tiered|preview|latest|exp)(?=-|$)", "", s)
+
+    # 3. Normalize base model name
+    m_orch = re.match(r"^gemini-(?:pro-)?orchestrator-(.+)$", s)
+    m_gem = re.match(
+        r"^gemini-(?:\d+(?:[.-]\d+)?-)?(neon|carbon|hydrogen|helium|argon|pro|flash|flash-lite)$",
+        s,
+    )
+    m_cl = re.match(r"^claude-(opus|sonnet|haiku)(?:-(.+))?$", s)
+
+    if m_orch:
+        base = "Orch " + _format_model_tokens(m_orch.group(1))
+    elif m_gem:
+        fam = m_gem.group(1)
+        base = "Flash Lite" if fam == "flash-lite" else _title_token(fam)
+    elif m_cl:
+        fam = _title_token(m_cl.group(1))
+        ver = m_cl.group(2)
+        base = f"{fam} {_format_model_tokens(ver)}" if ver else fam
+    else:
+        stripped = re.sub(r"^(?:gemini-\d+(?:[.-]\d+)?-|gemini-|claude-)", "", s)
+        base = _format_model_tokens(stripped)
+
+    if not base:
+        return ""
+    return f"{base} {think}" if think else base
 
 
 def parse_iso_utc(ts: str) -> datetime:
@@ -99,12 +167,16 @@ def main() -> None:
         cum_read = 0
         cum_write = 0
         latest_planner = None
+        turn_models: list[str] = []
         for entry in entries[last_user_idx + 1 :]:
             if entry.get("type") == "PLANNER_RESPONSE":
                 latest_planner = entry
                 cum_read += int(entry.get("input_tokens") or 0)
                 cum_read += int(entry.get("cache_read_tokens") or 0)
                 cum_write += int(entry.get("output_tokens") or 0)
+                m_short = format_model_short(str(entry.get("model") or ""))
+                if m_short and m_short not in turn_models:
+                    turn_models.append(m_short)
 
         if latest_planner is None:
             print("{}")
@@ -142,15 +214,19 @@ def main() -> None:
                 print("{}")
                 return
             elapsed = (now_utc - parse_iso_utc(latest_planner["created_at"])).total_seconds()
+            step_model = format_model_short(str(latest_planner.get("model") or ""))
+            model_part = f"\U0001f916 {step_model}, " if step_model else ""
             body = (
-                f"\u25b3 (\u23f1 {format_duration(elapsed)}, "
+                f"\u25b3 ({model_part}\u23f1 {format_duration(elapsed)}, "
                 f"\U0001f4d6 {format_tokens(step_read)}, "
                 f"\u270d\ufe0f {format_tokens(step_write)})"
             )
         else:
             elapsed = (now_utc - parse_iso_utc(entries[last_user_idx]["created_at"])).total_seconds()
+            turn_model_str = " \u2192 ".join(turn_models)
+            model_part = f"\U0001f916 {turn_model_str}, " if turn_model_str else ""
             body = (
-                f"\u03a3 (\u23f1 {format_duration(elapsed)}, "
+                f"\u03a3 ({model_part}\u23f1 {format_duration(elapsed)}, "
                 f"\U0001f4d6 {format_tokens(cum_read)}, "
                 f"\u270d\ufe0f {format_tokens(cum_write)})"
             )
